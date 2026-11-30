@@ -1,0 +1,72 @@
+name: Update casks
+
+# Pulls the published releases of GiroCrab/GiroCrab every hour. Runs here and not in the
+# main repository so that no token with access to a second repository is needed.
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-casks
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/update-casks.sh
+          if [ -n "$(git status --porcelain Casks)" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+
+  update:
+    needs: check
+    if: needs.check.outputs.changed == 'true' && github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # `brew tap` clones this checkout below
+      - name: Update and commit (not pushed yet)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/update-casks.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A Casks
+          if git diff --cached --quiet; then echo "nothing to do"; exit 0; fi
+          git commit -m "chore: update casks to the published releases"
+      - name: Style and audit
+        # The online audit downloads the disk image: it fails on a wrong checksum or signature
+        # and if the app needs a newer macOS than `depends_on macos:` says.
+        run: |
+          brew tap girocrab/tap "$PWD"
+          brew trust girocrab/tap
+          brew style --cask girocrab/tap
+          brew audit --cask --online --strict girocrab/tap/girocrab
+          # Betas are GitHub pre-releases on purpose, which the audit otherwise rejects.
+          if [ -f "Casks/girocrab@beta.rb" ]; then
+            brew audit --cask --online --strict --except=github_prerelease_version "girocrab/tap/girocrab@beta"
+          fi
+      - name: Push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
