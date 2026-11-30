@@ -1,0 +1,48 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tests/test-update-casks.sh
+
+  casks:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Style, audit and signature
+        # `brew tap` needs a branch; a pull request is checked out detached.
+        # The audit rejects nightly (GitHub pre-release), so only its signature is checked.
+        # `livecheck_version` is left out: whether a cask is up to date is the update workflow's job,
+        # and it would turn every pull request red between a release and the next update.
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+        run: |
+          git switch -c ci
+          brew tap girocrab/tap "$PWD"
+          brew trust girocrab/tap
+          brew style --cask girocrab/tap
+          brew audit --cask --online --strict --except=livecheck_version girocrab/tap/girocrab
+          scripts/verify-app.sh girocrab/tap/girocrab
+          if [ -f "Casks/girocrab@beta.rb" ]; then
+            brew audit --cask --online --strict --except=github_prerelease_version,livecheck_version,livecheck_https_availability girocrab/tap/girocrab@beta
+            scripts/verify-app.sh girocrab/tap/girocrab@beta
+          fi
+          if [ -f "Casks/girocrab@nightly.rb" ]; then scripts/verify-app.sh girocrab/tap/girocrab@nightly; fi

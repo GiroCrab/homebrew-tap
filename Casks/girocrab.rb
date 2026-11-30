@@ -1,25 +1,51 @@
 cask "girocrab" do
-  version "0.7.0"
-  sha256 "937d24cd748ddb708abb9d056171a12afee4412932e834994e1318af46e8ae96"
+  version "0.9.0"
+  sha256 "e650f10077475babe96c730d24c64b5f268e1702862cfa888d1a37cc9b307db5"
 
   url "https://github.com/GiroCrab/GiroCrab/releases/download/v#{version}/GiroCrab-macOS-arm64.dmg"
   name "GiroCrab"
-  desc "Local-first macOS banking and personal finance app (FinTS/HBCI)"
+  desc "Local-first banking app for German banks"
   homepage "https://github.com/GiroCrab/GiroCrab"
 
+  # Only stable releases: the rolling "nightly" tag is a GitHub pre-release and
+  # is therefore never returned by the "latest release" endpoint.
   livecheck do
     url :url
     strategy :github_latest
   end
 
+  auto_updates true
+  conflicts_with cask: [
+    "girocrab@beta",
+    "girocrab@nightly",
+  ]
+  depends_on arch: :arm64
   depends_on macos: :sonoma
 
   app "GiroCrab.app"
 
+  # `brew uninstall --zap` moves these to the Trash (recoverable until it is emptied).
+  # This includes the encrypted vault (~/Library/Application Support/GiroCrab/tresor.girocrab).
+  # Deliberately NOT touched: the iCloud Drive sync/mirror folder and the Keychain item
+  # "de.girocrab.vault" that holds the vault key.
   zap trash: [
     "~/Library/Application Support/GiroCrab",
-    "~/Library/Caches/de.girocrab.app",
-    "~/Library/Preferences/de.girocrab.app.plist",
-    "~/Library/Saved Application State/de.girocrab.app.savedState",
+    "~/Library/Caches/app.girocrab.mac",
+    "~/Library/HTTPStorages/app.girocrab.mac",
+    "~/Library/HTTPStorages/app.girocrab.mac.binarycookies",
+    "~/Library/Preferences/app.girocrab.mac.plist",
+    "~/Library/Saved Application State/app.girocrab.mac.savedState",
+    "~/Library/WebKit/app.girocrab.mac",
   ]
+
+  caveats <<~EOS
+    Your encrypted GiroCrab vault lives in
+      ~/Library/Application Support/GiroCrab
+    `brew uninstall --cask girocrab` keeps it.
+    `brew uninstall --cask --zap girocrab` moves it to the Trash.
+    Make a backup before zapping if you want to keep your data.
+    Beta and nightly builds: read the channel notes first, a nightly can be older
+    than this version and unable to open your vault.
+      https://github.com/GiroCrab/homebrew-tap#readme
+  EOS
 end

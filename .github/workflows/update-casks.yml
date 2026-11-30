@@ -1,0 +1,150 @@
+name: Update casks
+
+# Pulls the published releases of GiroCrab/GiroCrab every hour. Runs here and not in the
+# main repository so that no token with access to a second repository is needed.
+
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-casks
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      channels: ${{ steps.diff.outputs.channels }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: diff
+        # A channel whose check fails is listed too: its own verify job then fails visibly,
+        # without holding back the other channel.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          channels=()
+          for channel in stable beta; do
+            if ! scripts/update-casks.sh "$channel" || [ -n "$(git status --porcelain Casks)" ]; then
+              channels+=("\"$channel\"")
+            fi
+            git checkout -q -- Casks
+            git clean -qfd Casks
+          done
+          echo "channels=[$(IFS=,; echo "${channels[*]}")]" >> "$GITHUB_OUTPUT"
+
+  # Handles the still unverified disk image, so it has no write access.
+  # Its result is the hash of the verified cask file, one output per channel.
+  verify:
+    needs: check
+    if: needs.check.outputs.channels != '[]' && github.ref == 'refs/heads/main'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.check.outputs.channels) }}
+    outputs:
+      stable: ${{ steps.verified.outputs.stable }}
+      beta: ${{ steps.verified.outputs.beta }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 0 # `brew tap` clones this checkout below
+      - name: Update and commit (never pushed from here)
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          scripts/update-casks.sh "$CHANNEL"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A Casks
+          if git diff --cached --quiet; then echo "nothing to do"; exit 0; fi
+          git commit -m "chore: update $CHANNEL cask to the published release"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Style, audit and signature
+        # The online audit downloads the disk image: it fails on a wrong checksum
+        # and if the app needs a newer macOS than `depends_on macos:` says.
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          CHANNEL: ${{ matrix.channel }}
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }} # read-only in this job
+        run: |
+          brew tap girocrab/tap "$PWD"
+          brew trust girocrab/tap
+          brew style --cask girocrab/tap
+          if [ "$CHANNEL" = stable ]; then
+            cask=girocrab/tap/girocrab
+            brew audit --cask --online --strict "$cask"
+          else
+            cask=girocrab/tap/girocrab@beta
+            [ -f "Casks/girocrab@beta.rb" ] || exit 0 # removed: nothing to check
+            # Betas are GitHub pre-releases on purpose, which the audit otherwise rejects.
+            # Its livecheck reads git tags, so a newer beta tag without disk image would fail it.
+            # livecheck_https_availability runs that same version check internally.
+            brew audit --cask --online --strict --except=github_prerelease_version,livecheck_version,livecheck_https_availability "$cask"
+          fi
+          scripts/verify-app.sh "$cask"
+      - name: Record what was verified
+        id: verified
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        run: echo "$CHANNEL=$(scripts/cask-id.sh "$CHANNEL")" >> "$GITHUB_OUTPUT"
+
+  # Has write access, but never touches a disk image: it generates the cask again
+  # and pushes it only if it is exactly the one that was verified.
+  push:
+    needs: verify
+    if: ${{ !cancelled() && (needs.verify.outputs.stable != '' || needs.verify.outputs.beta != '') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 1 # both push to main
+      matrix:
+        channel: [stable, beta]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main # not the run's commit: the other channel may have pushed since
+          persist-credentials: false
+      - name: Generate again, compare and commit
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ matrix.channel }}
+          VERIFIED: ${{ needs.verify.outputs[matrix.channel] }} # empty if not verified
+        run: |
+          if [ -z "$VERIFIED" ]; then echo "nothing verified for $CHANNEL"; exit 0; fi
+          scripts/update-casks.sh "$CHANNEL"
+          id="$(scripts/cask-id.sh "$CHANNEL")"
+          if [ "$id" != "$VERIFIED" ]; then
+            echo "::error::$CHANNEL changed since it was verified ($VERIFIED -> $id), not pushed"
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A Casks
+          if git diff --cached --quiet; then echo "nothing to do"; exit 0; fi
+          git commit -m "chore: update $CHANNEL cask to the published release"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Push
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main
