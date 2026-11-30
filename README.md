@@ -68,3 +68,6 @@ GiroCrab's own Developer ID team. Run it by hand under *Actions* to skip the wai
 in a cask is edited by hand. If a release needs a newer macOS, raise `depends_on macos:` in both
 casks and in `templates/girocrab@beta.rb.in` once that release is published; until then the audit
 stops the update.
+
+To take back a faulty release, disable *Update casks* under *Actions* first: after a mere revert the
+next run would publish that release again. Enable it once a newer, good release is out.

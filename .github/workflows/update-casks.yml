@@ -128,7 +128,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ matrix.channel }}
-          VERIFIED: ${{ matrix.channel == 'stable' && needs.verify.outputs.stable || needs.verify.outputs.beta }}
+          VERIFIED: ${{ needs.verify.outputs[matrix.channel] }} # empty if not verified
         run: |
           if [ -z "$VERIFIED" ]; then echo "nothing verified for $CHANNEL"; exit 0; fi
           scripts/update-casks.sh "$CHANNEL"
