@@ -31,7 +31,7 @@ brew update
 brew upgrade --cask --greedy girocrab/tap/girocrab
 ```
 
-When stable has caught up with a beta, `girocrab@beta` disappears from this tap. The installed app
+When the stable cask in this tap has caught up with a beta, `girocrab@beta` disappears from this tap. The installed app
 keeps updating itself. To go back to the stable cask (the vault stays in place):
 
 ```bash

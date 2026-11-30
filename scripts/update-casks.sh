@@ -3,8 +3,8 @@
 #
 #   update-casks.sh stable   Casks/girocrab.rb       <- latest stable release
 #   update-casks.sh beta     Casks/girocrab@beta.rb  <- newest beta, only while it is newer than
-#                            stable. The cask is created from templates/ and removed again once
-#                            stable has caught up, so it never installs something older than stable.
+#                            stable. The cask is created from templates/ and removed again once the
+#                            stable cask in this tap has caught up. It never goes back to an older beta.
 #
 # The channels are independent: a broken beta must not hold back a stable release.
 # girocrab@nightly uses `version :latest`, so there is nothing to update.
@@ -27,6 +27,12 @@ die() {
 newer() {
   jq -en --arg a "${1%%-*}" --arg b "${2%%-*}" \
     '($a | split(".") | map(tonumber)) > ($b | split(".") | map(tonumber))' >/dev/null
+}
+
+# True if beta $1 is older than beta $2 (X.Y.Z-beta.N, numeric).
+older_beta() {
+  jq -en --arg a "$1" --arg b "$2" \
+    '($a | [scan("[0-9]+") | tonumber]) < ($b | [scan("[0-9]+") | tonumber])' >/dev/null
 }
 
 cask_version() { perl -ne 'print $1 if /^\s*version "([^"]+)"/' "$1"; }
@@ -77,11 +83,20 @@ beta_release="$(gh api --paginate "repos/${REPO}/releases?per_page=100" | jq -cs
          | select(.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-beta\\.[0-9]+$"))
          | select(any(.assets[]; .name == $n))]
   | sort_by(.tag_name | [scan("[0-9]+") | tonumber]) | last // empty')"
+in_tap="$(cask_version "${STABLE}")"
+existing=""
+if [[ -f "${BETA}" ]]; then existing="$(cask_version "${BETA}")"; fi
+
 if [[ -n "${beta_release}" ]]
 then
   beta="$(jq -r '.tag_name | ltrimstr("v")' <<<"${beta_release}")"
-  if newer "${beta}" "${stable}"
+  # Newer than the release and than the stable cask, which may be ahead of it.
+  if newer "${beta}" "${stable}" && newer "${beta}" "${in_tap}"
   then
+    if [[ -n "${existing}" ]] && older_beta "${beta}" "${existing}"
+    then
+      die "cask has ${existing}, refusing to go back to ${beta}"
+    fi
     sha="$(digest "${beta_release}")"
     [[ "${sha}" =~ ^[0-9a-f]{64}$ ]] || die "no usable SHA-256 for ${beta}"
     cp "${ROOT}/templates/girocrab@beta.rb.in" "${BETA}"
@@ -89,5 +104,11 @@ then
     exit 0
   fi
 fi
+# The way back leads to the stable cask: keep the beta until that one has caught up.
+if [[ -n "${existing}" ]] && newer "${existing}" "${in_tap}"
+then
+  echo "girocrab@beta: ${existing} kept, stable in the tap is still ${in_tap}"
+  exit 0
+fi
 rm -f "${BETA}"
-echo "girocrab@beta: no beta newer than stable ${stable}"
+echo "girocrab@beta: no beta newer than stable ${in_tap}"

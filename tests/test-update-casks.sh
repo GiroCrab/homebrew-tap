@@ -96,6 +96,7 @@ unchanged
 
 name="stable has caught up: beta removed"
 release v1.1.0 false "sha256:${SHA}" >"${TMP}/fx/latest.json"
+run 0 stable
 run 0 beta
 version girocrab@beta ""
 
@@ -110,6 +111,54 @@ name="no betas"
 setup "$(release v1.0.0 false "sha256:${SHA}")"
 run 0 beta
 version girocrab@beta ""
+
+# Writes an existing beta cask with version $1 into the copy of the tap.
+beta_cask() { perl -pe "s/^  version \".*\"/  version \"$1\"/" "${TMP}/tap/templates/girocrab@beta.rb.in" >"${TMP}/tap/Casks/girocrab@beta.rb"; }
+stable_cask() { perl -pi -e "s/^  version \".*\"/  version \"$1\"/" "${TMP}/tap/Casks/girocrab.rb"; }
+
+name="beta older than the stable cask in the tap (latest pointer moved back)"
+setup "$(release v1.0.0 false "sha256:${SHA}")" "$(release v1.1.0-beta.1 true "sha256:${SHA}")"
+stable_cask 1.2.0
+run 0 beta
+version girocrab@beta ""
+
+name="stable released but not in the tap yet: beta stays"
+setup "$(release v1.1.0 false none)" "$(release v1.1.0-beta.1 true "sha256:${SHA}")"
+beta_cask 1.1.0-beta.1
+run 0 stable
+run 0 beta
+version girocrab 1.0.0
+version girocrab@beta 1.1.0-beta.1
+
+name="stable released but not in the tap yet: no beta of that version is added"
+setup "$(release v1.1.0 false none)" "$(release v1.1.0-beta.1 true "sha256:${SHA}")"
+run 0 beta
+version girocrab@beta ""
+
+name="stable in the tap has caught up: beta goes"
+beta_cask 1.1.0-beta.1
+
+stable_cask 1.1.0
+run 0 beta
+version girocrab@beta ""
+
+name="withdrawn beta: no step back to an older one"
+setup "$(release v1.0.0 false "sha256:${SHA}")" "$(release v1.1.0-beta.2 true "sha256:${SHA}")"
+beta_cask 1.1.0-beta.10
+run 1 beta
+version girocrab@beta 1.1.0-beta.10
+
+name="all betas withdrawn: cask stays while it is newer than stable"
+setup "$(release v1.0.0 false "sha256:${SHA}")"
+beta_cask 1.1.0-beta.1
+run 0 beta
+version girocrab@beta 1.1.0-beta.1
+
+name="newer beta replaces the old one, numeric order"
+setup "$(release v1.0.0 false "sha256:${SHA}")" "$(release v1.1.0-beta.10 true "sha256:${SHA}")"
+beta_cask 1.1.0-beta.9
+run 0 beta
+version girocrab@beta 1.1.0-beta.10
 
 name="unknown channel"
 run 1 nightly
