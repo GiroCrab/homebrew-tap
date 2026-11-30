@@ -20,53 +20,81 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      changed: ${{ steps.diff.outputs.changed }}
+      channels: ${{ steps.diff.outputs.channels }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: diff
+        # A channel whose check fails is listed too: its own update job then fails visibly,
+        # without holding back the other channel.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          scripts/update-casks.sh
-          if [ -n "$(git status --porcelain Casks)" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; fi
+          channels=()
+          for channel in stable beta; do
+            if ! scripts/update-casks.sh "$channel" || [ -n "$(git status --porcelain Casks)" ]; then
+              channels+=("\"$channel\"")
+            fi
+            git checkout -q -- Casks
+            git clean -qfd Casks
+          done
+          echo "channels=[$(IFS=,; echo "${channels[*]}")]" >> "$GITHUB_OUTPUT"
 
   update:
     needs: check
-    if: needs.check.outputs.changed == 'true' && github.ref == 'refs/heads/main'
+    if: needs.check.outputs.channels != '[]' && github.ref == 'refs/heads/main'
     runs-on: macos-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      max-parallel: 1 # both push to main
+      matrix:
+        channel: ${{ fromJSON(needs.check.outputs.channels) }}
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main # not the run's commit: the other channel may have pushed since
           persist-credentials: false
           fetch-depth: 0 # `brew tap` clones this checkout below
       - name: Update and commit (not pushed yet)
+        id: commit
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ matrix.channel }}
         run: |
-          scripts/update-casks.sh
+          scripts/update-casks.sh "$CHANNEL"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A Casks
           if git diff --cached --quiet; then echo "nothing to do"; exit 0; fi
-          git commit -m "chore: update casks to the published releases"
-      - name: Style and audit
-        # The online audit downloads the disk image: it fails on a wrong checksum or signature
+          git commit -m "chore: update $CHANNEL cask to the published release"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Style, audit and signature
+        # The online audit downloads the disk image: it fails on a wrong checksum
         # and if the app needs a newer macOS than `depends_on macos:` says.
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          CHANNEL: ${{ matrix.channel }}
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
         run: |
           brew tap girocrab/tap "$PWD"
           brew trust girocrab/tap
           brew style --cask girocrab/tap
-          brew audit --cask --online --strict girocrab/tap/girocrab
-          # Betas are GitHub pre-releases on purpose, which the audit otherwise rejects.
-          if [ -f "Casks/girocrab@beta.rb" ]; then
-            brew audit --cask --online --strict --except=github_prerelease_version "girocrab/tap/girocrab@beta"
+          if [ "$CHANNEL" = stable ]; then
+            cask=girocrab/tap/girocrab
+            brew audit --cask --online --strict "$cask"
+          else
+            cask=girocrab/tap/girocrab@beta
+            [ -f "Casks/girocrab@beta.rb" ] || exit 0 # removed: nothing to check
+            # Betas are GitHub pre-releases on purpose, which the audit otherwise rejects.
+            brew audit --cask --online --strict --except=github_prerelease_version "$cask"
           fi
+          scripts/verify-app.sh "$cask"
       - name: Push
+        if: steps.commit.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:main

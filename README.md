@@ -23,11 +23,20 @@ older build: it may be unable to open a vault that a newer build has already mig
 
 ## Updating
 
-GiroCrab updates itself, so `brew upgrade` skips it. To update through Homebrew:
+GiroCrab updates itself. To update it through Homebrew instead (`--greedy` also covers Homebrew
+versions that skip self-updating apps):
 
 ```bash
 brew update
 brew upgrade --cask --greedy girocrab/tap/girocrab
+```
+
+When stable has caught up with a beta, `girocrab@beta` disappears from this tap. The installed app
+keeps updating itself. To go back to the stable cask (the vault stays in place):
+
+```bash
+brew uninstall --cask girocrab@beta
+brew install --cask girocrab/tap/girocrab
 ```
 
 ## Switching from the old tap address
@@ -52,8 +61,10 @@ With `--zap` the vault is moved to the Trash as well.
 
 ## Maintenance
 
-[`update-casks.yml`](.github/workflows/update-casks.yml) checks the published releases every hour
-and updates version and checksum; run it by hand under *Actions* to skip the wait. Everything else
+[`update-casks.yml`](.github/workflows/update-casks.yml) checks the published releases every hour,
+separately for stable and beta. Before it pushes, the audit must pass and
+[`verify-app.sh`](scripts/verify-app.sh) must confirm that the app is notarized and signed by
+GiroCrab's own Developer ID team. Run it by hand under *Actions* to skip the wait. Everything else
 in a cask is edited by hand. If a release needs a newer macOS, raise `depends_on macos:` in both
 casks and in `templates/girocrab@beta.rb.in` once that release is published; until then the audit
 stops the update.

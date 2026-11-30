@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Bring the casks in line with the published GitHub releases of GiroCrab/GiroCrab.
+# Bring a cask in line with the published GitHub releases of GiroCrab/GiroCrab.
 #
-#   stable   Casks/girocrab.rb       <- latest stable release
-#   beta     Casks/girocrab@beta.rb  <- newest beta, only while it is newer than stable.
-#            The cask is created from templates/ and removed again once stable has caught up,
-#            so `girocrab@beta` can never install something older than stable.
-#   nightly  version :latest, nothing to update
+#   update-casks.sh stable   Casks/girocrab.rb       <- latest stable release
+#   update-casks.sh beta     Casks/girocrab@beta.rb  <- newest beta, only while it is newer than
+#                            stable. The cask is created from templates/ and removed again once
+#                            stable has caught up, so it never installs something older than stable.
 #
-# Only edits files; never commits or pushes. Needs gh, jq and perl.
+# The channels are independent: a broken beta must not hold back a stable release.
+# girocrab@nightly uses `version :latest`, so there is nothing to update.
+# A release without disk image (yet) is skipped. Only edits files; never commits or pushes.
+# Needs gh, jq and perl. Tests: tests/test-update-casks.sh
 set -euo pipefail
 
 REPO="GiroCrab/GiroCrab"
@@ -44,16 +46,30 @@ write_cask() { # file version sha
   echo "$(basename "$1"): $2"
 }
 
+channel="${1:-}"
+[[ "${channel}" == stable || "${channel}" == beta ]] || die "usage: $0 stable|beta"
+
 release="$(gh api "repos/${REPO}/releases/latest")"
 tag="$(jq -r .tag_name <<<"${release}")"
 [[ "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "unexpected stable tag '${tag}'"
 stable="${tag#v}"
-current="$(cask_version "${STABLE}")"
-if newer "${current}" "${stable}"; then die "cask has ${current}, refusing to go back to ${stable}"; fi
 
-sha="$(digest "${release}")"
-# Same version with another checksum: the disk image was replaced after publishing.
-write_cask "${STABLE}" "${stable}" "${sha}"
+has_image() { jq -e --arg n "${ASSET}" 'any(.assets[]; .name == $n)' <<<"$1" >/dev/null; }
+
+if [[ "${channel}" == stable ]]
+then
+  current="$(cask_version "${STABLE}")"
+  if newer "${current}" "${stable}"; then die "cask has ${current}, refusing to go back to ${stable}"; fi
+  if ! has_image "${release}"
+  then
+    echo "girocrab: ${tag} has no ${ASSET} yet, skipped"
+    exit 0
+  fi
+  sha="$(digest "${release}")"
+  # Same version with another checksum: the disk image was replaced after publishing.
+  write_cask "${STABLE}" "${stable}" "${sha}"
+  exit 0
+fi
 
 # Newest beta that has a disk image: sort by X.Y.Z, then by beta number.
 beta_release="$(gh api --paginate "repos/${REPO}/releases?per_page=100" | jq -cs --arg n "${ASSET}" '
@@ -66,8 +82,10 @@ then
   beta="$(jq -r '.tag_name | ltrimstr("v")' <<<"${beta_release}")"
   if newer "${beta}" "${stable}"
   then
+    sha="$(digest "${beta_release}")"
+    [[ "${sha}" =~ ^[0-9a-f]{64}$ ]] || die "no usable SHA-256 for ${beta}"
     cp "${ROOT}/templates/girocrab@beta.rb.in" "${BETA}"
-    write_cask "${BETA}" "${beta}" "$(digest "${beta_release}")"
+    write_cask "${BETA}" "${beta}" "${sha}"
     exit 0
   fi
 fi
