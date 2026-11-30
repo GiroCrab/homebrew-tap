@@ -90,7 +90,9 @@ jobs:
             cask=girocrab/tap/girocrab@beta
             [ -f "Casks/girocrab@beta.rb" ] || exit 0 # removed: nothing to check
             # Betas are GitHub pre-releases on purpose, which the audit otherwise rejects.
-            brew audit --cask --online --strict --except=github_prerelease_version "$cask"
+            # Its livecheck reads git tags, so a newer beta tag without disk image would fail it.
+            # livecheck_https_availability runs that same version check internally.
+            brew audit --cask --online --strict --except=github_prerelease_version,livecheck_version,livecheck_https_availability "$cask"
           fi
           scripts/verify-app.sh "$cask"
       - name: Push

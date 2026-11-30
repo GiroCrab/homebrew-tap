@@ -30,6 +30,8 @@ jobs:
       - name: Style, audit and signature
         # `brew tap` needs a branch; a pull request is checked out detached.
         # The audit rejects nightly (GitHub pre-release), so only its signature is checked.
+        # `livecheck_version` is left out: whether a cask is up to date is the update workflow's job,
+        # and it would turn every pull request red between a release and the next update.
         env:
           HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
         run: |
@@ -37,10 +39,10 @@ jobs:
           brew tap girocrab/tap "$PWD"
           brew trust girocrab/tap
           brew style --cask girocrab/tap
-          brew audit --cask --online --strict girocrab/tap/girocrab
+          brew audit --cask --online --strict --except=livecheck_version girocrab/tap/girocrab
           scripts/verify-app.sh girocrab/tap/girocrab
           if [ -f "Casks/girocrab@beta.rb" ]; then
-            brew audit --cask --online --strict --except=github_prerelease_version girocrab/tap/girocrab@beta
+            brew audit --cask --online --strict --except=github_prerelease_version,livecheck_version,livecheck_https_availability girocrab/tap/girocrab@beta
             scripts/verify-app.sh girocrab/tap/girocrab@beta
           fi
           if [ -f "Casks/girocrab@nightly.rb" ]; then scripts/verify-app.sh girocrab/tap/girocrab@nightly; fi
