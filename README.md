@@ -69,5 +69,8 @@ in a cask is edited by hand. If a release needs a newer macOS, raise `depends_on
 casks and in `templates/girocrab@beta.rb.in` once that release is published; until then the audit
 stops the update.
 
-To take back a faulty release, disable *Update casks* under *Actions* first: after a mere revert the
-next run would publish that release again. Enable it once a newer, good release is out.
+To take back a faulty release, disable *Update casks* under *Actions* first, then cancel its active
+runs and wait until they have ended: a run in progress could still push. Only then revert the cask;
+after a mere revert the next run would publish that release again. Enable the workflow once a newer,
+good release is out. A withdrawn beta stays in the tap until stable has caught up or someone removes
+`Casks/girocrab@beta.rb` by hand (with the workflow disabled).
