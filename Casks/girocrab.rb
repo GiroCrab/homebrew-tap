@@ -1,6 +1,6 @@
 cask "girocrab" do
-  version "0.9.0"
-  sha256 "e650f10077475babe96c730d24c64b5f268e1702862cfa888d1a37cc9b307db5"
+  version "0.9.1"
+  sha256 "b7cdba50ca49b35c9f4b03c36c4de5d3846ed857c4f24887e022070a3fef29dc"
 
   url "https://github.com/GiroCrab/GiroCrab/releases/download/v#{version}/GiroCrab-macOS-arm64.dmg"
   name "GiroCrab"
@@ -20,7 +20,7 @@ cask "girocrab" do
     "girocrab@nightly",
   ]
   depends_on arch: :arm64
-  depends_on macos: :sonoma
+  depends_on macos: :sequoia
 
   app "GiroCrab.app"
 

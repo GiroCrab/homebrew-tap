@@ -1,7 +1,7 @@
 # GiroCrab Homebrew Tap
 
 Official Homebrew tap for [GiroCrab](https://github.com/GiroCrab/GiroCrab)
-(macOS 14 Sonoma or later, Apple Silicon). Other platforms: see the main repository.
+(macOS 15 Sequoia or later, Apple Silicon). Other platforms: see the main repository.
 
 ## Installation
 
@@ -67,7 +67,8 @@ separately for stable and beta. Before it pushes, the audit must pass and
 GiroCrab's own Developer ID team. Run it by hand under *Actions* to skip the wait. Everything else
 in a cask is edited by hand. If a release needs a newer macOS, raise `depends_on macos:` in both
 casks and in `templates/girocrab@beta.rb.in` once that release is published; until then the audit
-stops the update.
+stops the update. The audit also rejects a minimum above the app's own, so commit it together with
+the new version: run `scripts/update-casks.sh stable` locally and commit both changes at once.
 
 To take back a faulty release, disable *Update casks* under *Actions* first, then cancel its active
 runs and wait until they have ended: a run in progress could still push. Only then revert the cask;
