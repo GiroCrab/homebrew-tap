@@ -65,10 +65,17 @@ With `--zap` the vault is moved to the Trash as well.
 separately for stable and beta. Before it pushes, the audit must pass and
 [`verify-app.sh`](scripts/verify-app.sh) must confirm that the app is notarized and signed by
 GiroCrab's own Developer ID team. Run it by hand under *Actions* to skip the wait. Everything else
-in a cask is edited by hand. If a release needs a newer macOS, raise `depends_on macos:` in both
-casks and in `templates/girocrab@beta.rb.in` once that release is published; until then the audit
-stops the update. The audit also rejects a minimum above the app's own, so commit it together with
-the new version: run `scripts/update-casks.sh stable` locally and commit both changes at once.
+in a cask is edited by hand.
+
+If a release needs a newer macOS, its audit stops the update until `depends_on macos:` is raised.
+The audit also rejects a minimum above the app's own, so raise it per channel, in the same commit as
+the first release of that channel that needs it:
+
+- stable: raise it in `Casks/girocrab.rb`, run `scripts/update-casks.sh stable`, commit both
+- beta: raise it in `templates/girocrab@beta.rb.in`, run `scripts/update-casks.sh beta`, commit both
+- nightly: raise it in `Casks/girocrab@nightly.rb` once the nightly needs it
+
+A beta that needs a newer macOS first therefore leaves the stable cask as it is.
 
 To take back a faulty release, disable *Update casks* under *Actions* first, then cancel its active
 runs and wait until they have ended: a run in progress could still push. Only then revert the cask;
